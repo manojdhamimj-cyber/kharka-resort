@@ -309,7 +309,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const noResultsAlert = document.getElementById('noResultsAlert');
   const resetBtn = document.getElementById('resetSearchBtn');
 
-  let activeCat = 'all';
+  // Default to the first real category so all 131 items are not dumped on initial load
+  const firstCatPill = Array.from(catPills).find(p => p.getAttribute('data-category') !== 'all');
+  let activeCat = firstCatPill ? firstCatPill.getAttribute('data-category') : 'all';
+  if (firstCatPill) {
+    catPills.forEach(p => p.classList.remove('active'));
+    firstCatPill.classList.add('active');
+  }
   let vegOnly = false;
   let specialsOnly = false;
 
@@ -353,6 +359,9 @@ document.addEventListener('DOMContentLoaded', () => {
       noResultsAlert.style.display = (visibleCount === 0) ? 'block' : 'none';
     }
   }
+
+  // Run initial filter on load so only the active category is displayed
+  filterMenu();
 
   if (searchInput) searchInput.addEventListener('input', filterMenu);
 

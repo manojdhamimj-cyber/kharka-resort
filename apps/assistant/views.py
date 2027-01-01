@@ -7,7 +7,8 @@ from django.utils.decorators import method_decorator
 from apps.assistant.models import KnowledgeItem
 from apps.facilities.models import Facility
 from apps.accommodations.models import RoomCategory
-from apps.core.models import ResortProfile, FAQ
+from apps.dining.models import MenuItem
+from apps.core.models import ResortProfile, FAQ, SpecialOffer
 
 
 @method_decorator(csrf_exempt, name="dispatch")
@@ -25,6 +26,16 @@ class AssistantAskView(View):
 
         if not query:
             return JsonResponse({"reply": "Please type a question or select one of the suggested topics below."})
+
+        # Step 0: Friendly greetings
+        if re.fullmatch(r"(hi|hello|hey|namaste|good morning|good afternoon|good evening)[!.?]*", query):
+            resort = ResortProfile.get_solo()
+            return JsonResponse({
+                "reply": f"Namaste! Welcome to {resort.resort_name}. I can inspect our live website details—ask me about menu items and NPR prices, veg options, rooms, hours, offers, events, or directions.",
+                "action_label": "View Dining Menu",
+                "action_url": "/dining/",
+                "matched_topic": "Greeting"
+            })
 
         # Step 1: Check structured CMS KnowledgeItems
         knowledge_items = KnowledgeItem.objects.filter(is_active=True)
@@ -68,7 +79,57 @@ class AssistantAskView(View):
                     "matched_topic": faq.question
                 })
 
-        # Step 3: Specific contextual matching
+        # Step 3a: Live MenuItem lookup (exact NPR prices & veg items)
+        menu_items = MenuItem.objects.all()
+        if any(w in query for w in ["veg", "vegetarian", "vegan"]):
+            veg_items = list(menu_items.filter(is_vegetarian=True)[:8])
+            if veg_items:
+                sample = ", ".join([f"{m.name} (NPR {int(m.price)})" for m in veg_items])
+                return JsonResponse({
+                    "reply": f"Yes, we offer vegetarian options including {sample}, and more. Visit our Dining page to explore the full menu.",
+                    "action_label": "Explore Dining Menu",
+                    "action_url": "/dining/",
+                    "matched_topic": "Vegetarian Menu"
+                })
+
+        stop_words = {"what", "is", "the", "price", "of", "do", "you", "have", "any", "menu", "food", "for", "a", "an", "in", "at", "to", "me", "tell", "about", "how", "much", "can", "i", "get", "your", "on"}
+        search_terms = [w for w in words if w not in stop_words and len(w) >= 3]
+        if search_terms:
+            matched_items = []
+            for item in menu_items:
+                name_lower = item.name.lower()
+                if any(term in name_lower for term in search_terms):
+                    matched_items.append(item)
+            if matched_items:
+                top_items = matched_items[:5]
+                formatted = ", ".join([f"{m.name} (NPR {int(m.price)})" for m in top_items])
+                more = f" — plus {len(matched_items) - 5} more matching items" if len(matched_items) > 5 else ""
+                return JsonResponse({
+                    "reply": f"From our live dining menu, here is what I found: {formatted}{more}.",
+                    "action_label": "View Full Menu",
+                    "action_url": "/dining/",
+                    "matched_topic": "Live Menu Search"
+                })
+
+        # Step 3b: Special offers lookup
+        if any(w in query for w in ["offer", "discount", "deal", "package", "promo", "special"]):
+            offers = SpecialOffer.objects.filter(is_active=True)
+            if offers.exists():
+                offer_list = ", ".join([o.title for o in offers[:4]])
+                return JsonResponse({
+                    "reply": f"Currently active offers: {offer_list}.",
+                    "action_label": "View Offers",
+                    "action_url": "/offers/",
+                    "matched_topic": "Special Offers"
+                })
+            return JsonResponse({
+                "reply": "We don't have any active promotional packages listed on the website right now. Please contact our front desk for current group or event packages.",
+                "action_label": "Contact Us",
+                "action_url": "/contact/",
+                "matched_topic": "Special Offers"
+            })
+
+        # Step 3c: Specific contextual matching
         if any(w in query for w in ["pool", "swimming", "under construction", "party hall", "coming soon", "construction"]):
             upcoming = Facility.objects.filter(status__in=[Facility.STATUS_UNDER_CONSTRUCTION, Facility.STATUS_PLANNED])
             if upcoming.exists():

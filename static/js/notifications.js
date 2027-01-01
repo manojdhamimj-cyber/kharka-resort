@@ -72,7 +72,11 @@ async function subscribeToPushNotifications(isInteractive = true) {
       console.error('Subscription error:', result);
     }
   } catch (err) {
-    console.error('Failed to subscribe user to Web Push:', err);
+    if (isInteractive) {
+      console.warn('Web Push subscription unavailable:', err);
+    } else {
+      console.debug('Silent Web Push sync skipped:', err);
+    }
   }
 }
 
